@@ -356,6 +356,16 @@ class TestNewFromCborErrors:
         with pytest.raises(mdl_module.MdocInitError):
             self.prepare(mdl_module, holder_jwk, valid_until="2000-01-01T00:00:00Z")
 
+    def test_rejects_validity_longer_than_a_document_signer_certificate(
+        self, mdl_module, holder_jwk
+    ):
+        """ISO/IEC 18013-5 Annex B caps a document signer certificate at 457 days."""
+        now = datetime.now(timezone.utc)
+        self.prepare(mdl_module, holder_jwk, valid_until=rfc3339(now + timedelta(days=456)))
+        with pytest.raises(mdl_module.MdocInitError) as excinfo:
+            self.prepare(mdl_module, holder_jwk, valid_until=rfc3339(now + timedelta(days=458)))
+        assert "more than 457 days after the signing time" in str(excinfo.value)
+
     def test_rejects_malformed_valid_until(self, mdl_module, holder_jwk):
         with pytest.raises(mdl_module.MdocInitError):
             self.prepare(mdl_module, holder_jwk, valid_until="next month")

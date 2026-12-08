@@ -542,7 +542,7 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new() != 61681:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    if lib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_from_cbor() != 3582:
+    if lib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_from_cbor() != 5924:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_mdl() != 13963:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
@@ -1851,7 +1851,8 @@ class MdocValidity:
 
     valid_until: "str"
     """
-    When the mdoc stops being valid. Must be later than `valid_from`.
+    When the mdoc stops being valid. Must be later than `valid_from` and at most 457
+    days after the signing time.
     """
 
     valid_from: "typing.Optional[str]"
@@ -5009,15 +5010,17 @@ class PreparedMdoc():
         defaults to the signing time. A `valid_from` up to 60 seconds before the signing
         time, such as a "now" taken by the caller just before this call, is raised to the
         signing time; anything earlier is rejected. `valid_until` must be later than
-        `valid_from`, and `expected_update`, if given, must lie between them. All times are
-        truncated to whole seconds.
+        `valid_from` and at most 457 days after the signing time, the longest validity
+        ISO/IEC 18013-5 allows a document signer certificate (Annex B). `expected_update`,
+        if given, must lie between `valid_from` and `valid_until`. All times are truncated
+        to whole seconds.
         * `status_list` — optional JSON status claim stored as the MSO `status`, of the form
         `{"status_list": {"idx": 1, "uri": "https://example.com/statuslists/1"}}`: `idx`
         an unsigned integer and `uri` a string. `certificate` and `identifier_list` are
         rejected, because they hold byte strings, which JSON cannot carry.
 
         These checks only make sure the MSO is well formed. Issuance policy is the caller's
-        job: the longest credential lifetime and how far ahead `valid_from` may be, which
+        job: a lifetime shorter than 457 days, how far ahead `valid_from` may be, which
         doctypes and namespaces an issuer may sign, limits on value size and element count,
         an audit log of each issuance (doctype, signing time, key or certificate, status
         index, never element values), and an accurate clock on the signing host.

@@ -714,7 +714,8 @@ pub struct IssuerVerificationResult {
 /// date-times. The signing time is not part of it: it is the time of that call.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct MdocValidity {
-    /// When the mdoc stops being valid. Must be later than `valid_from`.
+    /// When the mdoc stops being valid. Must be later than `valid_from` and at most 457
+    /// days after the signing time.
     pub valid_until: String,
     /// When the mdoc becomes valid. Defaults to the signing time.
     #[uniffi(default = None)]
@@ -872,15 +873,17 @@ impl PreparedMdoc {
     ///   defaults to the signing time. A `valid_from` up to 60 seconds before the signing
     ///   time, such as a "now" taken by the caller just before this call, is raised to the
     ///   signing time; anything earlier is rejected. `valid_until` must be later than
-    ///   `valid_from`, and `expected_update`, if given, must lie between them. All times are
-    ///   truncated to whole seconds.
+    ///   `valid_from` and at most 457 days after the signing time, the longest validity
+    ///   ISO/IEC 18013-5 allows a document signer certificate (Annex B). `expected_update`,
+    ///   if given, must lie between `valid_from` and `valid_until`. All times are truncated
+    ///   to whole seconds.
     /// * `status_list` — optional JSON status claim stored as the MSO `status`, of the form
     ///   `{"status_list": {"idx": 1, "uri": "https://example.com/statuslists/1"}}`: `idx`
     ///   an unsigned integer and `uri` a string. `certificate` and `identifier_list` are
     ///   rejected, because they hold byte strings, which JSON cannot carry.
     ///
     /// These checks only make sure the MSO is well formed. Issuance policy is the caller's
-    /// job: the longest credential lifetime and how far ahead `valid_from` may be, which
+    /// job: a lifetime shorter than 457 days, how far ahead `valid_from` may be, which
     /// doctypes and namespaces an issuer may sign, limits on value size and element count,
     /// an audit log of each issuance (doctype, signing time, key or certificate, status
     /// index, never element values), and an accurate clock on the signing host.
@@ -1142,16 +1145,24 @@ fn validity_info(validity: &MdocValidity) -> Result<ValidityInfo, MdocInitError>
 /// It absorbs the gap between the caller reading the clock and the signing time being set.
 const VALID_FROM_TOLERANCE: Duration = Duration::from_secs(60);
 
+/// The latest `valid_until` may be after the signing time: 457 days.
+///
+/// ISO/IEC 18013-5 caps a document signer certificate at 457 days after its "not before"
+/// date (Annex B, Table B.3), and a reader requires `signed` to fall within that
+/// certificate's validity (9.3.1 step 5). An MSO valid for longer would outlive any
+/// certificate that could sign it, so no reader could accept it at the end of its life.
+const MAX_VALIDITY: Duration = Duration::from_secs(457 * 24 * 60 * 60);
+
 /// Build the MSO validity for an mdoc signed at `signed`.
 ///
 /// Every time is truncated to whole seconds, as the MSO encodes it, before it is checked.
 /// `valid_from` defaults to `signed`. A `valid_from` up to [`VALID_FROM_TOLERANCE`] before
 /// `signed` is raised to `signed`, as the MSO requires; anything earlier is rejected.
-/// `valid_until` must be later than `valid_from`, and `expected_update`, if given, must lie
-/// between the two.
+/// `valid_until` must be later than `valid_from` and at most [`MAX_VALIDITY`] after
+/// `signed`, and `expected_update`, if given, must lie between `valid_from` and
+/// `valid_until`.
 ///
-/// There is no upper limit on any of the times: the longest lifetime is issuance policy,
-/// which the caller enforces.
+/// A shorter lifetime is issuance policy, which the caller enforces.
 fn validity_info_at(
     signed: OffsetDateTime,
     valid_from: Option<&str>,
@@ -1177,6 +1188,12 @@ fn validity_info_at(
     let valid_from = valid_from.max(signed);
     if valid_until <= valid_from {
         return Err(validity_error("valid_until is not later than valid_from"));
+    }
+    if valid_until > signed + MAX_VALIDITY {
+        return Err(validity_error(&format!(
+            "valid_until is more than {} days after the signing time",
+            MAX_VALIDITY.as_secs() / (24 * 60 * 60)
+        )));
     }
     if let Some(expected_update) = expected_update
         && !(valid_from..=valid_until).contains(&expected_update)
@@ -2663,15 +2680,16 @@ mod tests {
             signed + Duration::from_secs(30 * 24 * 60 * 60 - 1)
         );
 
-        // There is no upper limit on the times: the longest lifetime is the caller's policy.
+        // valid_until may be up to 457 days after signing, the longest a document signer
+        // certificate may be valid, even with valid_from just before it.
         let validity = validity_info_at(
             signed,
-            Some("9999-01-01T00:00:00Z"),
-            "9999-12-31T23:59:59Z",
+            Some("2027-04-02T23:59:59Z"),
+            "2027-04-03T00:00:00Z",
             None,
         )
         .unwrap();
-        assert_eq!(validity.valid_until.year(), 9999);
+        assert_eq!(validity.valid_until, signed + MAX_VALIDITY);
 
         // expected_update may be anywhere from valid_from to valid_until, both included.
         for expected_update in [
@@ -2718,6 +2736,18 @@ mod tests {
                 "2026-01-01T00:00:10.8Z",
                 None,
                 "valid_until is not later than valid_from",
+            ),
+            (
+                None,
+                "2027-04-03T00:00:01Z",
+                None,
+                "valid_until is more than 457 days after the signing time",
+            ),
+            (
+                Some("9999-01-01T00:00:00Z"),
+                "9999-12-31T23:59:59Z",
+                None,
+                "valid_until is more than 457 days after the signing time",
             ),
             (
                 Some("2026-01-02T00:00:00Z"),

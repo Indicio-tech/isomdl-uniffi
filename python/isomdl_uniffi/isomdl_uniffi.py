@@ -540,7 +540,7 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new() != 61681:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    if lib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_from_cbor() != 63792:
+    if lib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_from_cbor() != 3582:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_mdl() != 13963:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
@@ -899,8 +899,6 @@ _UniffiLib.uniffi_isomdl_uniffi_fn_constructor_preparedmdoc_new.argtypes = (
 )
 _UniffiLib.uniffi_isomdl_uniffi_fn_constructor_preparedmdoc_new.restype = ctypes.c_void_p
 _UniffiLib.uniffi_isomdl_uniffi_fn_constructor_preparedmdoc_new_from_cbor.argtypes = (
-    _UniffiRustBuffer,
-    _UniffiRustBuffer,
     _UniffiRustBuffer,
     _UniffiRustBuffer,
     _UniffiRustBuffer,
@@ -1833,6 +1831,73 @@ class _UniffiConverterTypeMdlReaderVerifiedData(_UniffiConverterRustBuffer):
         _UniffiConverterTypeAuthenticationStatus.write(value.device_authentication, buf)
         _UniffiConverterOptionalString.write(value.errors, buf)
         _UniffiConverterOptionalString.write(value.status_list, buf)
+
+
+class MdocValidity:
+    """
+    The MSO `validityInfo` requested for [`PreparedMdoc::new_from_cbor`], as RFC 3339
+    date-times. The signing time is not part of it: it is the time of that call.
+    """
+
+    valid_until: "str"
+    """
+    When the mdoc stops being valid. Must be later than `valid_from`.
+    """
+
+    valid_from: "typing.Optional[str]"
+    """
+    When the mdoc becomes valid. Defaults to the signing time.
+    """
+
+    expected_update: "typing.Optional[str]"
+    """
+    When the issuer expects to re-sign the MSO. If given, it must be between
+    `valid_from` and `valid_until`.
+    """
+
+    def __init__(self, *, valid_until: "str", valid_from: "typing.Optional[str]" = _DEFAULT, expected_update: "typing.Optional[str]" = _DEFAULT):
+        self.valid_until = valid_until
+        if valid_from is _DEFAULT:
+            self.valid_from = None
+        else:
+            self.valid_from = valid_from
+        if expected_update is _DEFAULT:
+            self.expected_update = None
+        else:
+            self.expected_update = expected_update
+
+    def __str__(self):
+        return "MdocValidity(valid_until={}, valid_from={}, expected_update={})".format(self.valid_until, self.valid_from, self.expected_update)
+
+    def __eq__(self, other):
+        if self.valid_until != other.valid_until:
+            return False
+        if self.valid_from != other.valid_from:
+            return False
+        if self.expected_update != other.expected_update:
+            return False
+        return True
+
+class _UniffiConverterTypeMdocValidity(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return MdocValidity(
+            valid_until=_UniffiConverterString.read(buf),
+            valid_from=_UniffiConverterOptionalString.read(buf),
+            expected_update=_UniffiConverterOptionalString.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.valid_until)
+        _UniffiConverterOptionalString.check_lower(value.valid_from)
+        _UniffiConverterOptionalString.check_lower(value.expected_update)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.valid_until, buf)
+        _UniffiConverterOptionalString.write(value.valid_from, buf)
+        _UniffiConverterOptionalString.write(value.expected_update, buf)
 
 
 class ParsedOid4vpRequest:
@@ -4818,7 +4883,7 @@ class PreparedMdoc():
         inst._pointer = pointer
         return inst
     @classmethod
-    def new_from_cbor(cls, doc_type: "str",namespaces: "dict[str, dict[str, bytes]]",holder_jwk: "str",signature_algorithm: "str",valid_until: "str",status_list: "typing.Union[object, typing.Optional[str]]" = _DEFAULT,valid_from: "typing.Union[object, typing.Optional[str]]" = _DEFAULT,expected_update: "typing.Union[object, typing.Optional[str]]" = _DEFAULT):
+    def new_from_cbor(cls, doc_type: "str",namespaces: "dict[str, dict[str, bytes]]",holder_jwk: "str",signature_algorithm: "str",validity: "MdocValidity",status_list: "typing.Union[object, typing.Optional[str]]" = _DEFAULT):
         """
         Prepare an mDoc for external signing from CBOR-encoded element values.
 
@@ -4830,18 +4895,30 @@ class PreparedMdoc():
         definite-length one. Any doctype and any number of namespaces are accepted; the
         caller encodes and validates the values.
 
-        * `namespaces` — namespace → (element identifier → one CBOR data item). Maps may not
-        repeat a key, at any depth.
+        * `doc_type` — the doctype; must not be empty.
+        * `namespaces` — namespace → (element identifier → one CBOR data item). Names must
+        not be empty, and maps may not repeat a key, at any depth.
         * `holder_jwk` — P-256 JWK of the holder's device key.
         * `signature_algorithm` — one of `"ES256"`, `"ES384"`, `"ES512"`.
-        * `valid_until`, `valid_from`, `expected_update` — RFC 3339 date-times for the MSO
-        `validityInfo`, which records the time of this call as the signing time.
-        `valid_from` defaults to the signing time. A `valid_from` up to 60 seconds before
-        the signing time, such as a "now" taken by the caller just before this call, is
-        raised to the signing time; anything earlier is rejected. `valid_until` must be
-        later than `valid_from`. All times are truncated to whole seconds.
-        * `status_list` — optional JSON status claim stored as the MSO `status`, e.g.
-        `{"status_list": {"idx": 1, "uri": "https://example.com/statuslists/1"}}`.
+        * `validity` — the MSO `validityInfo`. The time of this call is recorded as the
+        signing time, not the time of [`complete()`](Self::complete). `valid_from`
+        defaults to the signing time. A `valid_from` up to 60 seconds before the signing
+        time, such as a "now" taken by the caller just before this call, is raised to the
+        signing time; anything earlier is rejected. `valid_until` must be later than
+        `valid_from`, and `expected_update`, if given, must lie between them. All times are
+        truncated to whole seconds.
+        * `status_list` — optional JSON status claim stored as the MSO `status`, of the form
+        `{"status_list": {"idx": 1, "uri": "https://example.com/statuslists/1"}}`: `idx`
+        an unsigned integer and `uri` a string. `certificate` and `identifier_list` are
+        rejected, because they hold byte strings, which JSON cannot carry.
+
+        These checks only make sure the MSO is well formed. Issuance policy is the caller's
+        job: the longest credential lifetime and how far ahead `valid_from` may be, which
+        doctypes and namespaces an issuer may sign, limits on value size and element count,
+        an audit log of each issuance (doctype, signing time, key or certificate, status
+        index, never element values), and an accurate clock on the signing host.
+        [`complete()`](Self::complete) does not check the signature against the
+        certificate.
         """
 
         _UniffiConverterString.check_lower(doc_type)
@@ -4852,19 +4929,11 @@ class PreparedMdoc():
         
         _UniffiConverterString.check_lower(signature_algorithm)
         
-        _UniffiConverterString.check_lower(valid_until)
+        _UniffiConverterTypeMdocValidity.check_lower(validity)
         
         if status_list is _DEFAULT:
             status_list = None
         _UniffiConverterOptionalString.check_lower(status_list)
-        
-        if valid_from is _DEFAULT:
-            valid_from = None
-        _UniffiConverterOptionalString.check_lower(valid_from)
-        
-        if expected_update is _DEFAULT:
-            expected_update = None
-        _UniffiConverterOptionalString.check_lower(expected_update)
         
         # Call the (fallible) function before creating any half-baked object instances.
         pointer = _uniffi_rust_call_with_error(_UniffiConverterTypeMdocInitError,_UniffiLib.uniffi_isomdl_uniffi_fn_constructor_preparedmdoc_new_from_cbor,
@@ -4872,10 +4941,8 @@ class PreparedMdoc():
         _UniffiConverterMapStringMapStringBytes.lower(namespaces),
         _UniffiConverterString.lower(holder_jwk),
         _UniffiConverterString.lower(signature_algorithm),
-        _UniffiConverterString.lower(valid_until),
-        _UniffiConverterOptionalString.lower(status_list),
-        _UniffiConverterOptionalString.lower(valid_from),
-        _UniffiConverterOptionalString.lower(expected_update))
+        _UniffiConverterTypeMdocValidity.lower(validity),
+        _UniffiConverterOptionalString.lower(status_list))
         return cls._make_instance_(pointer)
 
     @classmethod
@@ -5162,6 +5229,7 @@ __all__ = [
     "MdlReaderResponseData",
     "MdlReaderSessionData",
     "MdlReaderVerifiedData",
+    "MdocValidity",
     "ParsedOid4vpRequest",
     "establish_session",
     "generate_test_mdl",

@@ -49,10 +49,18 @@ NAMESPACES = {
 STATUS = {"status_list": {"idx": 5, "uri": "https://example.com/statuslists/1"}}
 
 
-@pytest.fixture
-def document_signer():
-    """A P-256 document signer key and its self-signed certificate as PEM."""
-    key = ec.generate_private_key(ec.SECP256R1())
+# COSE algorithm → (curve, hash, size in bytes of each of r and s).
+ALGORITHMS = {
+    "ES256": (ec.SECP256R1(), hashes.SHA256(), 32),
+    "ES384": (ec.SECP384R1(), hashes.SHA384(), 48),
+    "ES512": (ec.SECP521R1(), hashes.SHA512(), 66),
+}
+
+
+def make_document_signer(algorithm: str = "ES256"):
+    """A document signer key for ``algorithm`` and its self-signed certificate as PEM."""
+    curve, hash_algorithm, _ = ALGORITHMS[algorithm]
+    key = ec.generate_private_key(curve)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test Issuer")])
     now = datetime.now(timezone.utc)
     cert = (
@@ -63,9 +71,15 @@ def document_signer():
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - timedelta(minutes=1))
         .not_valid_after(now + timedelta(days=1))
-        .sign(key, hashes.SHA256())
+        .sign(key, hash_algorithm)
     )
     return key, cert.public_bytes(serialization.Encoding.PEM).decode()
+
+
+@pytest.fixture
+def document_signer():
+    """A P-256 document signer key and its self-signed certificate as PEM."""
+    return make_document_signer()
 
 
 @pytest.fixture
@@ -79,14 +93,28 @@ def holder_jwk():
     return json.dumps({"kty": "EC", "crv": "P-256", "x": b64url(numbers.x), "y": b64url(numbers.y)})
 
 
+def raw_signature(key, payload: bytes, algorithm: str = "ES256") -> bytes:
+    """ECDSA for ``algorithm`` as raw r || s, the form COSE takes and ACA-Py's
+    wallet.sign_message returns."""
+    _, hash_algorithm, size = ALGORITHMS[algorithm]
+    r, s = decode_dss_signature(key.sign(payload, ec.ECDSA(hash_algorithm)))
+    return r.to_bytes(size, "big") + s.to_bytes(size, "big")
+
+
 def raw_es256_signature(key, payload: bytes) -> bytes:
     """ECDSA P-256 with SHA-256 as raw r || s, the form ACA-Py's wallet.sign_message returns."""
-    r, s = decode_dss_signature(key.sign(payload, ec.ECDSA(hashes.SHA256())))
-    return r.to_bytes(32, "big") + s.to_bytes(32, "big")
+    return raw_signature(key, payload, "ES256")
 
 
 def rfc3339(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def validity(mdl_module, days: int = 30):
+    """An MdocValidity valid from the signing time for ``days`` days."""
+    return mdl_module.MdocValidity(
+        valid_until=rfc3339(datetime.now(timezone.utc) + timedelta(days=days))
+    )
 
 
 def issuer_signed_bytes(mdoc) -> bytes:
@@ -115,14 +143,13 @@ class TestNewFromCbor:
 
     def test_issues_verifiable_mdoc(self, mdl_module, document_signer, holder_jwk):
         key, cert_pem = document_signer
-        valid_until = datetime.now(timezone.utc) + timedelta(days=30)
 
         prepared = mdl_module.PreparedMdoc.new_from_cbor(
             PHOTO_ID_DOCTYPE,
             NAMESPACES,
             holder_jwk,
             "ES256",
-            rfc3339(valid_until),
+            validity(mdl_module),
             status_list=json.dumps(STATUS),
         )
         signature = raw_es256_signature(key, prepared.signature_payload())
@@ -147,9 +174,8 @@ class TestNewFromCbor:
 
     def test_survives_issuer_signed_round_trip(self, mdl_module, document_signer, holder_jwk):
         key, cert_pem = document_signer
-        valid_until = datetime.now(timezone.utc) + timedelta(days=30)
         prepared = mdl_module.PreparedMdoc.new_from_cbor(
-            PHOTO_ID_DOCTYPE, NAMESPACES, holder_jwk, "ES256", rfc3339(valid_until)
+            PHOTO_ID_DOCTYPE, NAMESPACES, holder_jwk, "ES256", validity(mdl_module)
         )
         mdoc = prepared.complete(cert_pem, raw_es256_signature(key, prepared.signature_payload()))
 
@@ -161,15 +187,104 @@ class TestNewFromCbor:
         assert encoded_element("birth_date", BIRTH_DATE) in issuer_signed_bytes(reparsed)
         assert reparsed.status_list() is None
 
+    @pytest.mark.parametrize(
+        "algorithm",
+        [
+            "ES256",
+            "ES384",
+            pytest.param(
+                "ES512",
+                marks=pytest.mark.xfail(
+                    reason="isomdl verifies P-256 and P-384 issuer keys only (unsupported curve)",
+                    strict=True,
+                ),
+            ),
+        ],
+    )
+    def test_signs_with_each_algorithm(self, mdl_module, holder_jwk, algorithm):
+        key, cert_pem = make_document_signer(algorithm)
+        prepared = mdl_module.PreparedMdoc.new_from_cbor(
+            PHOTO_ID_DOCTYPE, NAMESPACES, holder_jwk, algorithm, validity(mdl_module)
+        )
+        mdoc = prepared.complete(
+            cert_pem, raw_signature(key, prepared.signature_payload(), algorithm)
+        )
+
+        result = mdoc.verify_issuer_signature(None, False)
+        assert result.verified, result.error
+
+    def test_values_are_re_encoded(self, mdl_module, document_signer, holder_jwk):
+        """A value keeps its CBOR type, not its bytes: an indefinite-length string is
+        issued as the equivalent definite-length one."""
+        key, cert_pem = document_signer
+        indefinite = b"\x7f\x62Sm\x63ith\xff"  # "Smith" in two chunks
+        namespaces = {"org.iso.23220.1": {"family_name": indefinite}}
+        prepared = mdl_module.PreparedMdoc.new_from_cbor(
+            PHOTO_ID_DOCTYPE, namespaces, holder_jwk, "ES256", validity(mdl_module)
+        )
+        mdoc = prepared.complete(cert_pem, raw_es256_signature(key, prepared.signature_payload()))
+
+        raw = issuer_signed_bytes(mdoc)
+        assert encoded_element("family_name", FAMILY_NAME) in raw
+        assert indefinite not in raw
+
+
+class TestNewFromCborSignature:
+    """complete() does not check the signature; verify_issuer_signature() rejects a bad one."""
+
+    def prepare(self, mdl_module, holder_jwk):
+        return mdl_module.PreparedMdoc.new_from_cbor(
+            PHOTO_ID_DOCTYPE, NAMESPACES, holder_jwk, "ES256", validity(mdl_module)
+        )
+
+    def test_signature_from_another_key_fails_verification(
+        self, mdl_module, document_signer, holder_jwk
+    ):
+        _, cert_pem = document_signer
+        other_key = ec.generate_private_key(ec.SECP256R1())
+        prepared = self.prepare(mdl_module, holder_jwk)
+        mdoc = prepared.complete(
+            cert_pem, raw_es256_signature(other_key, prepared.signature_payload())
+        )
+
+        with pytest.raises(mdl_module.MdocVerificationError.IssuerAuthFailed):
+            mdoc.verify_issuer_signature(None, False)
+
+    def test_der_signature_fails_verification(self, mdl_module, document_signer, holder_jwk):
+        """COSE takes raw r || s; a DER-encoded ECDSA signature is not accepted as one."""
+        key, cert_pem = document_signer
+        prepared = self.prepare(mdl_module, holder_jwk)
+        der = key.sign(prepared.signature_payload(), ec.ECDSA(hashes.SHA256()))
+        mdoc = prepared.complete(cert_pem, der)
+
+        with pytest.raises(mdl_module.MdocVerificationError.IssuerAuthFailed):
+            mdoc.verify_issuer_signature(None, False)
+
 
 class TestNewFromCborErrors:
     """new_from_cbor refuses input it cannot turn into a valid MSO."""
 
-    def prepare(self, mdl_module, holder_jwk, namespaces=NAMESPACES, valid_until=None):
+    def prepare(
+        self,
+        mdl_module,
+        holder_jwk,
+        namespaces=NAMESPACES,
+        valid_until=None,
+        doc_type=PHOTO_ID_DOCTYPE,
+    ):
         valid_until = valid_until or rfc3339(datetime.now(timezone.utc) + timedelta(days=30))
         return mdl_module.PreparedMdoc.new_from_cbor(
-            PHOTO_ID_DOCTYPE, namespaces, holder_jwk, "ES256", valid_until
+            doc_type,
+            namespaces,
+            holder_jwk,
+            "ES256",
+            mdl_module.MdocValidity(valid_until=valid_until),
         )
+
+    def test_rejects_empty_doc_type(self, mdl_module, holder_jwk):
+        with pytest.raises(mdl_module.MdocInitError) as excinfo:
+            self.prepare(mdl_module, holder_jwk, doc_type="")
+        assert "doc_type is empty" in str(excinfo.value)
 
     def test_rejects_invalid_cbor(self, mdl_module, holder_jwk):
         namespaces = {"org.iso.23220.1": {"family_name": b"\x65Smi"}}  # truncated text string

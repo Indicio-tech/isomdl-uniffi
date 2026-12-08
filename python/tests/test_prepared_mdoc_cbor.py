@@ -187,6 +187,59 @@ class TestNewFromCbor:
         assert encoded_element("birth_date", BIRTH_DATE) in issuer_signed_bytes(reparsed)
         assert reparsed.status_list() is None
 
+    def test_reports_signed_validity(self, mdl_module, document_signer, holder_jwk):
+        """validity_info() reports the times the issuer signed, e.g. for an audit log."""
+        key, cert_pem = document_signer
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        valid_from = rfc3339(now + timedelta(hours=1))
+        valid_until = rfc3339(now + timedelta(days=90))
+        expected_update = rfc3339(now + timedelta(days=7))
+        prepared = mdl_module.PreparedMdoc.new_from_cbor(
+            PHOTO_ID_DOCTYPE,
+            NAMESPACES,
+            holder_jwk,
+            "ES256",
+            mdl_module.MdocValidity(
+                valid_until=valid_until,
+                valid_from=valid_from,
+                expected_update=expected_update,
+            ),
+        )
+        mdoc = prepared.complete(cert_pem, raw_es256_signature(key, prepared.signature_payload()))
+
+        info = mdoc.validity_info()
+        assert info.valid_from == valid_from
+        assert info.valid_until == valid_until
+        assert info.expected_update == expected_update
+        signed = datetime.fromisoformat(info.signed.replace("Z", "+00:00"))
+        assert now <= signed <= datetime.now(timezone.utc)
+
+        reparsed = mdl_module.Mdoc.new_from_base64url_encoded_issuer_signed(
+            mdoc.issuer_signed_b64(), "reparsed"
+        )
+        assert reparsed.validity_info() == info
+
+    def test_reports_raised_valid_from(self, mdl_module, document_signer, holder_jwk):
+        """A valid_from just before the signing time is reported as the signing time."""
+        key, cert_pem = document_signer
+        requested = rfc3339(datetime.now(timezone.utc) - timedelta(seconds=30))
+        prepared = mdl_module.PreparedMdoc.new_from_cbor(
+            PHOTO_ID_DOCTYPE,
+            NAMESPACES,
+            holder_jwk,
+            "ES256",
+            mdl_module.MdocValidity(
+                valid_until=rfc3339(datetime.now(timezone.utc) + timedelta(days=30)),
+                valid_from=requested,
+            ),
+        )
+        mdoc = prepared.complete(cert_pem, raw_es256_signature(key, prepared.signature_payload()))
+
+        info = mdoc.validity_info()
+        assert info.valid_from == info.signed
+        assert info.valid_from != requested
+        assert info.expected_update is None
+
     @pytest.mark.parametrize(
         "algorithm",
         [

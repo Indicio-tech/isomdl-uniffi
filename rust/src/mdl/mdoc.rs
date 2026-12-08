@@ -65,6 +65,22 @@ pub struct Element {
     pub value: Option<String>,
 }
 
+/// The `validityInfo` of an mdoc's MSO, as RFC 3339 date-times in UTC.
+///
+/// These are the times the issuer signed, after any adjustment made when the mdoc was
+/// prepared, so an issuer can log the exact signing time and validity of what it issued.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MdocValidityInfo {
+    /// When the MSO was signed.
+    pub signed: String,
+    /// When the mdoc becomes valid.
+    pub valid_from: String,
+    /// When the mdoc stops being valid.
+    pub valid_until: String,
+    /// When the issuer expects to re-sign the MSO, if it said.
+    pub expected_update: Option<String>,
+}
+
 #[derive(uniffi::Object, Debug, Clone, Serialize, Deserialize)]
 pub struct Mdoc {
     inner: Document,
@@ -338,6 +354,18 @@ impl Mdoc {
             .status
             .as_ref()
             .and_then(|v| serde_json::to_string(v).ok())
+    }
+
+    /// The validity the issuer signed into the MSO: signing time, `valid_from`,
+    /// `valid_until` and `expected_update`, as RFC 3339 date-times in UTC.
+    pub fn validity_info(&self) -> MdocValidityInfo {
+        let validity = &self.inner.mso.validity_info;
+        MdocValidityInfo {
+            signed: rfc3339_utc(validity.signed),
+            valid_from: rfc3339_utc(validity.valid_from),
+            valid_until: rfc3339_utc(validity.valid_until),
+            expected_update: validity.expected_update.map(rfc3339_utc),
+        }
     }
 
     /// Simple representation of mdoc namespace and data elements for display in the UI.
@@ -1075,6 +1103,15 @@ const DEFAULT_VALIDITY: Duration = Duration::from_secs(60 * 60 * 24 * 30);
 /// `time` truncated to whole seconds, the precision of a `tdate` in the MSO.
 fn whole_seconds(time: OffsetDateTime) -> OffsetDateTime {
     time.replace_nanosecond(0).unwrap_or(time)
+}
+
+/// `time` as an RFC 3339 date-time in UTC, e.g. `2026-01-01T00:00:00Z`. Fractional seconds
+/// appear only if `time` has them.
+fn rfc3339_utc(time: OffsetDateTime) -> String {
+    chrono::DateTime::from_timestamp(time.unix_timestamp(), time.nanosecond())
+        .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true))
+        // Unreachable: chrono's range is wider than `OffsetDateTime`'s.
+        .unwrap_or_else(|| time.to_string())
 }
 
 /// Validity for the constructors that take none: signed and valid from now, valid for
@@ -2573,6 +2610,16 @@ mod tests {
         assert_eq!(validity.valid_until, valid_until);
         assert_eq!(validity.expected_update, Some(expected_update));
 
+        // The getter reports the same times, for the issued and the reparsed mdoc.
+        let expected_info = MdocValidityInfo {
+            signed: rfc3339(validity.signed),
+            valid_from: rfc3339(valid_from),
+            valid_until: rfc3339(valid_until),
+            expected_update: Some(rfc3339(expected_update)),
+        };
+        assert_eq!(reparsed.validity_info(), expected_info);
+        assert_eq!(mdoc.validity_info(), expected_info);
+
         let status: serde_json::Value =
             serde_json::from_str(&reparsed.status_list().expect("status claim missing")).unwrap();
         let expected: serde_json::Value = serde_json::from_str(status_json).unwrap();
@@ -2909,6 +2956,24 @@ mod tests {
         assert_eq!(validity.valid_from, validity.signed);
         assert_eq!(validity.valid_until, validity.signed + DEFAULT_VALIDITY);
         assert_eq!(validity.expected_update, None);
+
+        let info = mdoc.validity_info();
+        assert_eq!(info.signed, rfc3339(validity.signed));
+        assert_eq!(info.valid_from, info.signed);
+        assert_eq!(info.valid_until, rfc3339(validity.valid_until));
+        assert_eq!(info.expected_update, None);
+    }
+
+    #[test]
+    fn test_rfc3339_utc() {
+        // 2026-01-01T00:00:00Z
+        let time = OffsetDateTime::from_unix_timestamp(1_767_225_600).unwrap();
+        assert_eq!(rfc3339_utc(time), "2026-01-01T00:00:00Z");
+        // Fractional seconds, which an mdoc from another issuer may carry, are kept.
+        assert_eq!(
+            rfc3339_utc(time + Duration::from_millis(250)),
+            "2026-01-01T00:00:00.250Z"
+        );
     }
 
     #[test]

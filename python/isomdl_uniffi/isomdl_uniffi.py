@@ -508,6 +508,8 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_isomdl_uniffi_checksum_method_mdoc_stringify() != 16395:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_isomdl_uniffi_checksum_method_mdoc_validity_info() != 37059:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_isomdl_uniffi_checksum_method_mdoc_verify_issuer_signature() != 1127:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_isomdl_uniffi_checksum_method_p256keypair_public_jwk() != 36332:
@@ -539,6 +541,8 @@ def _uniffi_check_api_checksums(lib):
     if lib.uniffi_isomdl_uniffi_checksum_constructor_p256keypair_new() != 41043:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new() != 61681:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_from_cbor() != 5924:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_mdl() != 13963:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
@@ -845,6 +849,11 @@ _UniffiLib.uniffi_isomdl_uniffi_fn_method_mdoc_stringify.argtypes = (
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_isomdl_uniffi_fn_method_mdoc_stringify.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_isomdl_uniffi_fn_method_mdoc_validity_info.argtypes = (
+    ctypes.c_void_p,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_isomdl_uniffi_fn_method_mdoc_validity_info.restype = _UniffiRustBuffer
 _UniffiLib.uniffi_isomdl_uniffi_fn_method_mdoc_verify_issuer_signature.argtypes = (
     ctypes.c_void_p,
     _UniffiRustBuffer,
@@ -896,6 +905,16 @@ _UniffiLib.uniffi_isomdl_uniffi_fn_constructor_preparedmdoc_new.argtypes = (
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_isomdl_uniffi_fn_constructor_preparedmdoc_new.restype = ctypes.c_void_p
+_UniffiLib.uniffi_isomdl_uniffi_fn_constructor_preparedmdoc_new_from_cbor.argtypes = (
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_isomdl_uniffi_fn_constructor_preparedmdoc_new_from_cbor.restype = ctypes.c_void_p
 _UniffiLib.uniffi_isomdl_uniffi_fn_constructor_preparedmdoc_new_mdl.argtypes = (
     _UniffiRustBuffer,
     _UniffiRustBuffer,
@@ -1315,6 +1334,9 @@ _UniffiLib.uniffi_isomdl_uniffi_checksum_method_mdoc_status_list.restype = ctype
 _UniffiLib.uniffi_isomdl_uniffi_checksum_method_mdoc_stringify.argtypes = (
 )
 _UniffiLib.uniffi_isomdl_uniffi_checksum_method_mdoc_stringify.restype = ctypes.c_uint16
+_UniffiLib.uniffi_isomdl_uniffi_checksum_method_mdoc_validity_info.argtypes = (
+)
+_UniffiLib.uniffi_isomdl_uniffi_checksum_method_mdoc_validity_info.restype = ctypes.c_uint16
 _UniffiLib.uniffi_isomdl_uniffi_checksum_method_mdoc_verify_issuer_signature.argtypes = (
 )
 _UniffiLib.uniffi_isomdl_uniffi_checksum_method_mdoc_verify_issuer_signature.restype = ctypes.c_uint16
@@ -1363,6 +1385,9 @@ _UniffiLib.uniffi_isomdl_uniffi_checksum_constructor_p256keypair_new.restype = c
 _UniffiLib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new.argtypes = (
 )
 _UniffiLib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new.restype = ctypes.c_uint16
+_UniffiLib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_from_cbor.argtypes = (
+)
+_UniffiLib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_from_cbor.restype = ctypes.c_uint16
 _UniffiLib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_mdl.argtypes = (
 )
 _UniffiLib.uniffi_isomdl_uniffi_checksum_constructor_preparedmdoc_new_mdl.restype = ctypes.c_uint16
@@ -1816,6 +1841,147 @@ class _UniffiConverterTypeMdlReaderVerifiedData(_UniffiConverterRustBuffer):
         _UniffiConverterTypeAuthenticationStatus.write(value.device_authentication, buf)
         _UniffiConverterOptionalString.write(value.errors, buf)
         _UniffiConverterOptionalString.write(value.status_list, buf)
+
+
+class MdocValidity:
+    """
+    The MSO `validityInfo` requested for [`PreparedMdoc::new_from_cbor`], as RFC 3339
+    date-times. The signing time is not part of it: it is the time of that call.
+    """
+
+    valid_until: "str"
+    """
+    When the mdoc stops being valid. Must be later than `valid_from` and at most 457
+    days after the signing time.
+    """
+
+    valid_from: "typing.Optional[str]"
+    """
+    When the mdoc becomes valid. Defaults to the signing time.
+    """
+
+    expected_update: "typing.Optional[str]"
+    """
+    When the issuer expects to re-sign the MSO. If given, it must be between
+    `valid_from` and `valid_until`.
+    """
+
+    def __init__(self, *, valid_until: "str", valid_from: "typing.Optional[str]" = _DEFAULT, expected_update: "typing.Optional[str]" = _DEFAULT):
+        self.valid_until = valid_until
+        if valid_from is _DEFAULT:
+            self.valid_from = None
+        else:
+            self.valid_from = valid_from
+        if expected_update is _DEFAULT:
+            self.expected_update = None
+        else:
+            self.expected_update = expected_update
+
+    def __str__(self):
+        return "MdocValidity(valid_until={}, valid_from={}, expected_update={})".format(self.valid_until, self.valid_from, self.expected_update)
+
+    def __eq__(self, other):
+        if self.valid_until != other.valid_until:
+            return False
+        if self.valid_from != other.valid_from:
+            return False
+        if self.expected_update != other.expected_update:
+            return False
+        return True
+
+class _UniffiConverterTypeMdocValidity(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return MdocValidity(
+            valid_until=_UniffiConverterString.read(buf),
+            valid_from=_UniffiConverterOptionalString.read(buf),
+            expected_update=_UniffiConverterOptionalString.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.valid_until)
+        _UniffiConverterOptionalString.check_lower(value.valid_from)
+        _UniffiConverterOptionalString.check_lower(value.expected_update)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.valid_until, buf)
+        _UniffiConverterOptionalString.write(value.valid_from, buf)
+        _UniffiConverterOptionalString.write(value.expected_update, buf)
+
+
+class MdocValidityInfo:
+    """
+    The `validityInfo` of an mdoc's MSO, as RFC 3339 date-times in UTC.
+
+    These are the times the issuer signed, after any adjustment made when the mdoc was
+    prepared, so an issuer can log the exact signing time and validity of what it issued.
+    """
+
+    signed: "str"
+    """
+    When the MSO was signed.
+    """
+
+    valid_from: "str"
+    """
+    When the mdoc becomes valid.
+    """
+
+    valid_until: "str"
+    """
+    When the mdoc stops being valid.
+    """
+
+    expected_update: "typing.Optional[str]"
+    """
+    When the issuer expects to re-sign the MSO, if it said.
+    """
+
+    def __init__(self, *, signed: "str", valid_from: "str", valid_until: "str", expected_update: "typing.Optional[str]"):
+        self.signed = signed
+        self.valid_from = valid_from
+        self.valid_until = valid_until
+        self.expected_update = expected_update
+
+    def __str__(self):
+        return "MdocValidityInfo(signed={}, valid_from={}, valid_until={}, expected_update={})".format(self.signed, self.valid_from, self.valid_until, self.expected_update)
+
+    def __eq__(self, other):
+        if self.signed != other.signed:
+            return False
+        if self.valid_from != other.valid_from:
+            return False
+        if self.valid_until != other.valid_until:
+            return False
+        if self.expected_update != other.expected_update:
+            return False
+        return True
+
+class _UniffiConverterTypeMdocValidityInfo(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return MdocValidityInfo(
+            signed=_UniffiConverterString.read(buf),
+            valid_from=_UniffiConverterString.read(buf),
+            valid_until=_UniffiConverterString.read(buf),
+            expected_update=_UniffiConverterOptionalString.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.signed)
+        _UniffiConverterString.check_lower(value.valid_from)
+        _UniffiConverterString.check_lower(value.valid_until)
+        _UniffiConverterOptionalString.check_lower(value.expected_update)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.signed, buf)
+        _UniffiConverterString.write(value.valid_from, buf)
+        _UniffiConverterString.write(value.valid_until, buf)
+        _UniffiConverterOptionalString.write(value.expected_update, buf)
 
 
 class ParsedOid4vpRequest:
@@ -4299,6 +4465,13 @@ class MdocProtocol(typing.Protocol):
         """
 
         raise NotImplementedError
+    def validity_info(self, ):
+        """
+        The validity the issuer signed into the MSO: signing time, `valid_from`,
+        `valid_until` and `expected_update`, as RFC 3339 date-times in UTC.
+        """
+
+        raise NotImplementedError
     def verify_issuer_signature(self, trust_anchors: "typing.Optional[typing.List[str]]",use_intermediate_chaining: "bool"):
         """
         Verify the issuer signature of this mdoc credential.
@@ -4569,6 +4742,20 @@ class Mdoc():
 
 
 
+    def validity_info(self, ) -> "MdocValidityInfo":
+        """
+        The validity the issuer signed into the MSO: signing time, `valid_from`,
+        `valid_until` and `expected_update`, as RFC 3339 date-times in UTC.
+        """
+
+        return _UniffiConverterTypeMdocValidityInfo.lift(
+            _uniffi_rust_call(_UniffiLib.uniffi_isomdl_uniffi_fn_method_mdoc_validity_info,self._uniffi_clone_pointer(),)
+        )
+
+
+
+
+
     def verify_issuer_signature(self, trust_anchors: "typing.Optional[typing.List[str]]",use_intermediate_chaining: "bool") -> "IssuerVerificationResult":
         """
         Verify the issuer signature of this mdoc credential.
@@ -4800,6 +4987,71 @@ class PreparedMdoc():
         inst = cls.__new__(cls)
         inst._pointer = pointer
         return inst
+    @classmethod
+    def new_from_cbor(cls, doc_type: "str",namespaces: "dict[str, dict[str, bytes]]",holder_jwk: "str",signature_algorithm: "str",validity: "MdocValidity",status_list: "typing.Union[object, typing.Optional[str]]" = _DEFAULT):
+        """
+        Prepare an mDoc for external signing from CBOR-encoded element values.
+
+        [`PreparedMdoc::new()`] converts JSON values, which cannot express byte strings or
+        tagged values. This constructor takes each element value as CBOR bytes instead, so
+        `full-date` (tag 1004), `tdate` (tag 0), byte strings and nested maps keep their CBOR
+        types. Values are decoded and re-encoded, so the mdoc holds the same CBOR value but
+        not necessarily the same bytes: an indefinite-length string, for example, becomes a
+        definite-length one. Any doctype and any number of namespaces are accepted; the
+        caller encodes and validates the values.
+
+        * `doc_type` — the doctype; must not be empty.
+        * `namespaces` — namespace → (element identifier → one CBOR data item). Names must
+        not be empty, and maps may not repeat a key, at any depth.
+        * `holder_jwk` — P-256 JWK of the holder's device key.
+        * `signature_algorithm` — one of `"ES256"`, `"ES384"`, `"ES512"`.
+        * `validity` — the MSO `validityInfo`. The time of this call is recorded as the
+        signing time, not the time of [`complete()`](Self::complete). `valid_from`
+        defaults to the signing time. A `valid_from` up to 60 seconds before the signing
+        time, such as a "now" taken by the caller just before this call, is raised to the
+        signing time; anything earlier is rejected. `valid_until` must be later than
+        `valid_from` and at most 457 days after the signing time, the longest validity
+        ISO/IEC 18013-5 allows a document signer certificate (Annex B). `expected_update`,
+        if given, must lie between `valid_from` and `valid_until`. All times are truncated
+        to whole seconds.
+        * `status_list` — optional JSON status claim stored as the MSO `status`, of the form
+        `{"status_list": {"idx": 1, "uri": "https://example.com/statuslists/1"}}`: `idx`
+        an unsigned integer and `uri` a string. `certificate` and `identifier_list` are
+        rejected, because they hold byte strings, which JSON cannot carry.
+
+        These checks only make sure the MSO is well formed. Issuance policy is the caller's
+        job: a lifetime shorter than 457 days, how far ahead `valid_from` may be, which
+        doctypes and namespaces an issuer may sign, limits on value size and element count,
+        an audit log of each issuance (doctype, signing time, key or certificate, status
+        index, never element values), and an accurate clock on the signing host.
+        [`complete()`](Self::complete) does not check the signature against the
+        certificate.
+        """
+
+        _UniffiConverterString.check_lower(doc_type)
+        
+        _UniffiConverterMapStringMapStringBytes.check_lower(namespaces)
+        
+        _UniffiConverterString.check_lower(holder_jwk)
+        
+        _UniffiConverterString.check_lower(signature_algorithm)
+        
+        _UniffiConverterTypeMdocValidity.check_lower(validity)
+        
+        if status_list is _DEFAULT:
+            status_list = None
+        _UniffiConverterOptionalString.check_lower(status_list)
+        
+        # Call the (fallible) function before creating any half-baked object instances.
+        pointer = _uniffi_rust_call_with_error(_UniffiConverterTypeMdocInitError,_UniffiLib.uniffi_isomdl_uniffi_fn_constructor_preparedmdoc_new_from_cbor,
+        _UniffiConverterString.lower(doc_type),
+        _UniffiConverterMapStringMapStringBytes.lower(namespaces),
+        _UniffiConverterString.lower(holder_jwk),
+        _UniffiConverterString.lower(signature_algorithm),
+        _UniffiConverterTypeMdocValidity.lower(validity),
+        _UniffiConverterOptionalString.lower(status_list))
+        return cls._make_instance_(pointer)
+
     @classmethod
     def new_mdl(cls, mdl_items: "str",aamva_items: "typing.Optional[str]",holder_jwk: "str",signature_algorithm: "str",status_list: "typing.Optional[str]"):
         """
@@ -5084,6 +5336,8 @@ __all__ = [
     "MdlReaderResponseData",
     "MdlReaderSessionData",
     "MdlReaderVerifiedData",
+    "MdocValidity",
+    "MdocValidityInfo",
     "ParsedOid4vpRequest",
     "establish_session",
     "generate_test_mdl",

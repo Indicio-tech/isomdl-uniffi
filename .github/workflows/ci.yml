@@ -334,7 +334,9 @@ jobs:
           cache: true
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        # Pinned to match mise.toml. Cargo >= 1.100 changed its build-dir layout, which the
+        # gobley cargo Gradle plugin (0.3.7) cannot read. Unpin once the plugin supports it.
+        uses: dtolnay/rust-toolchain@1.96
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -364,9 +366,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-rust1.96-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-cargo-rust1.96-
 
       - name: Make gradlew executable
         run: chmod +x kotlin/gradlew
